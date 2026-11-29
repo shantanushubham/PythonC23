@@ -6,6 +6,10 @@ from django.db import models
 class Transaction(models.Model):
     """A wallet-to-wallet money transfer."""
 
+    class TransactionType(models.TextChoices):
+        BANK_TXN = "BANK"
+        WALLET_TXN = "WALLET"
+
     txn_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     # Nullable so bank deposits (sender=None) and withdrawals (receiver=None) work.
     sender_wallet = models.ForeignKey(
@@ -26,6 +30,11 @@ class Transaction(models.Model):
     remarks = models.TextField(null=True, blank=True, default=None)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    transaction_type = models.CharField(
+        max_length=20,
+        choices=TransactionType.choices,
+        default=TransactionType.WALLET_TXN,
+    )
 
     class Meta:
         db_table = "transactions"

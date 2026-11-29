@@ -125,12 +125,12 @@ class BankTransactionSerializer(serializers.ModelSerializer):
         attrs["status"] = status
         return attrs
 
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        # amount/remarks live on the linked Transaction row.
-        data["amount"] = f"{instance.transaction.amount:.2f}"
-        data["remarks"] = instance.transaction.remarks
-        return data
+    # def to_representation(self, instance):
+    #     data = super().to_representation(instance)
+    #     # amount/remarks live on the linked Transaction row.
+    #     data["amount"] = f"{instance.transaction.amount:.2f}"
+    #     data["remarks"] = instance.transaction.remarks
+    #     return data
 
     def create(self, validated_data):
         amount = validated_data.pop("amount")
