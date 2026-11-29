@@ -2,7 +2,6 @@ from typing import override
 
 from rest_framework import serializers
 
-import bank_account
 from bank_account.models import BankAccount
 
 from .models import Transaction
@@ -16,6 +15,12 @@ class TransactionSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=True,
         default=None,
+        write_only=True,
+    )
+
+    transaction_type = serializers.ChoiceField(
+        choices=Transaction.TransactionType.choices,
+        default=Transaction.TransactionType.WALLET_TXN,
     )
 
     class Meta:
@@ -33,7 +38,27 @@ class TransactionSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("txn_id", "created_at", "updated_at")
 
-    def my_bank_txn_validator(self, attrs):
+    def __get_sender_and_receiver_user(self, attrs):
+        sender_user = None
+        receiver_user = None
+
+        if attrs.get("sender_wallet", None) is not None:
+            sender_user = attrs.get("sender_wallet").user
+        if attrs.get("receiver_wallet", None) is not None:
+            receiver_user = attrs.get("receiver_wallet").user
+
+        return (sender_user, receiver_user)
+
+    def validate_amount(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("Amount must be greater than zero.")
+        return value
+
+    def my_bank_txn_validator(self, attrs, request_user, sender_user, receiver_user):
+
+        if attrs.get("sender_wallet") is None and attrs.get("receiver_wallet") is None:
+            raise serializers.ValidationError("Sender or receiver wallet is required.")
+
         if (
             attrs.get("sender_wallet") is not None
             and attrs.get("receiver_wallet") is not None
@@ -42,24 +67,53 @@ class TransactionSerializer(serializers.ModelSerializer):
                 "Sender and receiver wallet cannot be both provided for bank transaction."
             )
 
+        if sender_user != request_user and receiver_user != request_user:
+            raise serializers.ValidationError(
+                "You must be the sender or receiver of the bank transaction."
+            )
+
         if attrs.get("bank_account") is None:
             raise serializers.ValidationError(
                 "Bank account is required for bank transaction."
             )
 
-        logged_in_user = self.context["request"].user
         provided_bank_account: BankAccount | None = attrs.get("bank_account")
         if provided_bank_account is None:
             raise serializers.ValidationError(
                 "Bank account is required for bank transaction."
             )
-        if provided_bank_account.user != logged_in_user:
+        if provided_bank_account.user != request_user:
             raise serializers.ValidationError("You can only use your own bank account.")
+
+    def my_wallet_txn_validator(self, attrs, request_user, sender_user, receiver_user):
+        if attrs.get("sender_wallet") is None or attrs.get("receiver_wallet") is None:
+            raise serializers.ValidationError(
+                "Sender and receiver wallet are required."
+            )
+
+        if sender_user != request_user:
+            raise serializers.ValidationError("You can only use your own wallet.")
+
+        if sender_user == receiver_user:
+            raise serializers.ValidationError("Sender and receiver cannot be the same.")
+
+        if attrs.get("sender_wallet").balance < attrs.get("amount"):
+            raise serializers.ValidationError(
+                "Insufficient balance in the sender wallet."
+            )
 
     @override
     def validate(self, attrs):
+
+        request_user = self.context["request"].user
+        sender_user, receiver_user = self.__get_sender_and_receiver_user(attrs)
+
         if attrs.get("transaction_type") == Transaction.TransactionType.BANK_TXN:
-            self.my_bank_txn_validator(attrs)
+            self.my_bank_txn_validator(attrs, request_user, sender_user, receiver_user)
+        elif attrs.get("transaction_type") == Transaction.TransactionType.WALLET_TXN:
+            self.my_wallet_txn_validator(
+                attrs, request_user, sender_user, receiver_user
+            )
 
         return attrs
 

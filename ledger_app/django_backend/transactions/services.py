@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction as db_transaction
 from rest_framework.exceptions import ValidationError
 
-from bank_account.models import BankTransaction
+from bank_account.models import BankAccount, BankTransaction
 from wallets.models import Wallet
 
 from .models import Transaction
@@ -16,73 +16,59 @@ def _deduct_from_wallet(wallet, amount: Decimal):
     wallet.save(update_fields=["balance", "updated_at"])
 
 
-def _apply_transfer(
-    sender,
-    receiver,
-    amount: Decimal,
-    bank_account=None,
-    transaction_type=Transaction.TransactionType.WALLET_TXN,
-):
+def _add_to_wallet(wallet, amount: Decimal):
+    wallet.balance += amount
+    wallet.save(update_fields=["balance", "updated_at"])
 
-    if transaction_type == Transaction.TransactionType.WALLET_TXN:
-        if sender.balance < amount:
-            raise ValidationError(
-                {"amount": "Insufficient balance in the sender wallet."}
-            )
+
+def _apply_bank_txn(sender, receiver, amount: Decimal):
+    if sender is None:  # Bank -> Wallet
+        _add_to_wallet(receiver, amount)
+        # A network call to Bank Servers will happen here
+        return BankTransaction.Direction.DEPOSIT
+    else:  # Wallet -> Bank
         _deduct_from_wallet(sender, amount)
-        receiver.balance += amount
-        receiver.save(update_fields=["balance", "updated_at"])
+        # A network call to Bank Servers will happen here
+        return BankTransaction.Direction.WITHDRAWAL
 
-    elif transaction_type == Transaction.TransactionType.BANK_TXN:
-        if sender is None:  # Bank -> Wallet
-            receiver.balance += amount
-            receiver.save(update_fields=["balance", "updated_at"])
 
-            # A network call to Bank Servers will happen here
-            BankTransaction.objects.create(
-                bank_account=bank_account,
-                amount=amount,
-                transaction_type=transaction_type,
-                direction=BankTransaction.Direction.DEPOSIT,
-                status=BankTransaction.Status.COMPLETED,
-            )
-        else:  # Wallet -> Bank
-            _deduct_from_wallet(sender, amount)
-            sender.save(update_fields=["balance", "updated_at"])
-
-            # A network call to Bank Servers will happen here
-            BankTransaction.objects.create(
-                bank_account=bank_account,
-                amount=amount,
-                transaction_type=transaction_type,
-                direction=BankTransaction.Direction.WITHDRAWAL,
-                status=BankTransaction.Status.COMPLETED,
-            )
+def _apply_transfer(sender, receiver, amount: Decimal):
+    _deduct_from_wallet(sender, amount)
+    _add_to_wallet(receiver, amount)
 
 
 @db_transaction.atomic
 def create_transaction(
     *,
-    sender_wallet,
-    receiver_wallet,
-    amount,
-    remarks=None,
-    bank_account=None,
-    transaction_type=Transaction.TransactionType.WALLET_TXN,
+    sender_wallet: Wallet,
+    receiver_wallet: Wallet,
+    amount: Decimal,
+    remarks: str | None = None,
+    bank_account: BankAccount | None = None,
+    transaction_type: Transaction.TransactionType = Transaction.TransactionType.WALLET_TXN,
 ):
     """
     Create a transfer.
     """
 
-    _apply_transfer(
-        sender_wallet, receiver_wallet, amount, bank_account, transaction_type
-    )
+    if transaction_type == Transaction.TransactionType.WALLET_TXN:
+        _apply_transfer(sender_wallet, receiver_wallet, amount)
 
-    return Transaction.objects.create(
+    txn = Transaction.objects.create(
         sender_wallet=sender_wallet,
         receiver_wallet=receiver_wallet,
         amount=amount,
         remarks=remarks,
-        bank_account=bank_account,
         transaction_type=transaction_type,
     )
+
+    if transaction_type == Transaction.TransactionType.BANK_TXN:
+        bank_txn_direction = _apply_bank_txn(sender_wallet, receiver_wallet, amount)
+        BankTransaction.objects.create(
+            transaction=txn,
+            bank_account=bank_account,
+            direction=bank_txn_direction,
+            status=BankTransaction.Status.COMPLETED,
+        )
+
+    return txn

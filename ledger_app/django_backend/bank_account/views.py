@@ -33,26 +33,21 @@ class BankAccountViewSet(viewsets.ModelViewSet):
 
 
 class BankTransactionViewSet(
-    mixins.CreateModelMixin,
-    mixins.RetrieveModelMixin,
-    mixins.ListModelMixin,
-    viewsets.GenericViewSet,
+    mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet
 ):
     """
     Bank ↔ wallet movements. Each create writes both a Transaction and a
     BankTransaction.
-
-    POST /api/bank-transactions/
-        { bank_account, direction: deposit|withdrawal, amount, remarks?, status? }
-      deposit:    Transaction(sender=None, receiver=caller's wallet)
-      withdrawal: Transaction(sender=caller's wallet, receiver=None)
 
     GET /api/bank-transactions/
     GET /api/bank-transactions/<txn_id>/
     """
 
     queryset = BankTransaction.objects.select_related(
-        "bank_account", "transaction", "transaction__sender_wallet", "transaction__receiver_wallet"
+        "bank_account",
+        "transaction",
+        "transaction__sender_wallet",
+        "transaction__receiver_wallet",
     ).order_by("-created_at")
     serializer_class = BankTransactionSerializer
     permission_classes = [IsAuthenticated]

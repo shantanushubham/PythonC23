@@ -16,7 +16,13 @@ class UpperCaseCharField(serializers.CharField):
 
 
 class BankAccountSerializer(serializers.ModelSerializer):
-    ifsc_code = UpperCaseCharField(max_length=11)
+    # Declaring the field explicitly drops the model's validators, so reuse them
+    # here (the IFSC regex lives on BankAccount.ifsc_code). Input is upper-cased
+    # first, so "hdfc0001234" is accepted but "BAD" is not.
+    ifsc_code = UpperCaseCharField(
+        max_length=11,
+        validators=BankAccount._meta.get_field("ifsc_code").validators,
+    )
 
     class Meta:
         model = BankAccount
@@ -125,12 +131,12 @@ class BankTransactionSerializer(serializers.ModelSerializer):
         attrs["status"] = status
         return attrs
 
-    # def to_representation(self, instance):
-    #     data = super().to_representation(instance)
-    #     # amount/remarks live on the linked Transaction row.
-    #     data["amount"] = f"{instance.transaction.amount:.2f}"
-    #     data["remarks"] = instance.transaction.remarks
-    #     return data
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # amount/remarks live on the linked Transaction row.
+        data["amount"] = f"{instance.transaction.amount:.2f}"
+        data["remarks"] = instance.transaction.remarks
+        return data
 
     def create(self, validated_data):
         amount = validated_data.pop("amount")
