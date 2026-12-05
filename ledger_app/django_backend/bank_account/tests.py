@@ -170,6 +170,7 @@ class BankTransactionApiTests(APITestCase):
         self.assertEqual(bank_txn.pk, txn.txn_id)
         self.assertIsNone(txn.sender_wallet_id)
         self.assertEqual(txn.receiver_wallet_id, self.alice.wallet.id)
+        self.assertEqual(txn.transaction_type, Transaction.TransactionType.BANK_TXN)
 
         self.alice.wallet.refresh_from_db()
         self.assertEqual(self.alice.wallet.balance, Decimal("50.00"))
@@ -203,6 +204,10 @@ class BankTransactionApiTests(APITestCase):
         self.assertEqual(self.alice.wallet.balance, Decimal("0.00"))
         self.assertTrue(Transaction.objects.exists())
         self.assertTrue(BankTransaction.objects.exists())
+        self.assertEqual(
+            self.client.get("/api/transactions/").data["results"][0]["bank_status"],
+            "pending",
+        )
 
     def test_list_scoped_to_caller(self):
         self.create()
@@ -217,3 +222,10 @@ class BankTransactionApiTests(APITestCase):
             405,
         )
         self.assertEqual(self.client.delete(f"{BANK_TXN_URL}{pk}/").status_code, 405)
+
+    def test_account_with_history_cannot_be_removed(self):
+        self.assertEqual(self.create().status_code, 201)
+        response = self.client.delete(f"{BANK_ACCOUNT_URL}{self.alice_bank.pk}/")
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue(BankAccount.objects.filter(pk=self.alice_bank.pk).exists())
+        self.assertEqual(BankTransaction.objects.count(), 1)

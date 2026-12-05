@@ -1,0 +1,8 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+.env.local
+.env.*.local
+.e2e-db-*
+__pycache__/

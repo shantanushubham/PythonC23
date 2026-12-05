@@ -969,7 +969,7 @@
               }
             ],
             "url": "{{base_url}}/api/bank-accounts/{{bank_account_id}}/",
-            "description": "Hard delete. 204 with an empty body. 404 if the account is not the caller's."
+            "description": "Hard delete an account without transaction history. 204 with an empty body. 404 if the account is not the caller's. 409 if the account has transaction history."
           },
           "event": [
             {

@@ -4,11 +4,12 @@ from django.db import models
 
 
 class Transaction(models.Model):
-    """A wallet-to-wallet money transfer."""
+    """A wallet transfer, bank movement, or cashback credit."""
 
     class TransactionType(models.TextChoices):
         BANK_TXN = "BANK"
         WALLET_TXN = "WALLET"
+        CASHBACK_TXN = "CASHBACK"
 
     txn_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     # Nullable so bank deposits (sender=None) and withdrawals (receiver=None) work.
@@ -58,6 +59,13 @@ class Transaction(models.Model):
                     | ~models.Q(sender_wallet=models.F("receiver_wallet"))
                 ),
                 name="transaction_wallets_differ",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(transaction_type="CASHBACK")
+                    | models.Q(sender_wallet__isnull=True, receiver_wallet__isnull=False)
+                ),
+                name="transaction_cashback_receiver_only",
             ),
         ]
 

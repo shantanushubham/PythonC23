@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     'wallets',
     'bank_account',
     'transactions',
+    'cashback',
 ]
 
 MIDDLEWARE = [

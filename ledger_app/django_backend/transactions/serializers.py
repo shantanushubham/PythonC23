@@ -39,6 +39,15 @@ class TransactionSerializer(serializers.ModelSerializer):
         read_only_fields = ("txn_id", "created_at", "updated_at")
 
     def __get_sender_and_receiver_user(self, attrs):
+        """
+        Get the sender and receiver user from the attributes.
+
+        Args:
+            attrs: The attributes of the serializer.
+
+        Returns:
+            A tuple of the sender and receiver user.
+        """
         sender_user = None
         receiver_user = None
 
@@ -52,6 +61,11 @@ class TransactionSerializer(serializers.ModelSerializer):
     def validate_amount(self, value):
         if value <= 0:
             raise serializers.ValidationError("Amount must be greater than zero.")
+        return value
+
+    def validate_transaction_type(self, value):
+        if value == Transaction.TransactionType.CASHBACK_TXN:
+            raise serializers.ValidationError("Cashback is awarded automatically.")
         return value
 
     def my_bank_txn_validator(self, attrs, request_user, sender_user, receiver_user):
@@ -136,6 +150,8 @@ class TransactionSerializer(serializers.ModelSerializer):
 
 
 class TransactionListSerializer(serializers.ModelSerializer):
+    bank_status = serializers.CharField(source="bank_transaction.status", read_only=True, allow_null=True)
+
     class Meta:
         model = Transaction
         fields = (
@@ -143,6 +159,8 @@ class TransactionListSerializer(serializers.ModelSerializer):
             "sender_wallet",
             "receiver_wallet",
             "amount",
+            "transaction_type",
+            "bank_status",
             "remarks",
             "created_at",
         )

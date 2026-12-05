@@ -43,9 +43,10 @@ class TransactionViewSet(viewsets.ModelViewSet):
 
         user = self.request.user
         return (
-            Transaction.objects.select_related("sender_wallet", "receiver_wallet")
+            Transaction.objects.select_related("sender_wallet", "receiver_wallet", "bank_transaction")
             # filter transactions where the caller is the sender or receiver
             .filter(Q(sender_wallet__user=user) | Q(receiver_wallet__user=user))
+            .order_by("-created_at", "-txn_id")
         )
 
     def destroy(self, request, *args, **kwargs):

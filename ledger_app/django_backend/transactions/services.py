@@ -4,6 +4,8 @@ from django.db import transaction as db_transaction
 from rest_framework.exceptions import ValidationError
 
 from bank_account.models import BankAccount, BankTransaction
+from cashback.models import CashbackTransaction
+from cashback.services import draw_cashback
 from wallets.models import Wallet
 
 from .models import Transaction
@@ -37,11 +39,25 @@ def _apply_transfer(sender, receiver, amount: Decimal):
     _add_to_wallet(receiver, amount)
 
 
+def _maybe_credit_cashback(sender: Wallet, transfer_amount: Decimal):
+    cashback = draw_cashback(transfer_amount)
+    if cashback is None:
+        return
+
+    _add_to_wallet(sender, cashback)
+    txn = Transaction.objects.create(
+        receiver_wallet=sender,
+        amount=cashback,
+        transaction_type=Transaction.TransactionType.CASHBACK_TXN,
+    )
+    CashbackTransaction.objects.create(transaction=txn)
+
+
 @db_transaction.atomic
 def create_transaction(
     *,
-    sender_wallet: Wallet,
-    receiver_wallet: Wallet,
+    sender_wallet: Wallet | None,
+    receiver_wallet: Wallet | None,
     amount: Decimal,
     remarks: str | None = None,
     bank_account: BankAccount | None = None,
@@ -50,6 +66,28 @@ def create_transaction(
     """
     Create a transfer.
     """
+
+    if transaction_type not in (
+        Transaction.TransactionType.WALLET_TXN,
+        Transaction.TransactionType.BANK_TXN,
+    ):
+        raise ValidationError(
+            {"transaction_type": "Only wallet and bank transfers can be requested."}
+        )
+
+    # # Serializers resolve wallets before this transaction starts. Lock and reread
+    # # their balances in a consistent order before moving money or awarding cashback.
+
+    # INTENTIONAL REMOVAL: We havent studied this part yet.
+    # wallet_ids = [wallet.pk for wallet in (sender_wallet, receiver_wallet) if wallet is not None]
+    # locked_wallets = {
+    #     wallet.pk: wallet
+    #     for wallet in Wallet.objects.select_for_update().filter(pk__in=wallet_ids).order_by("pk")
+    # }
+    # if sender_wallet is not None:
+    #     sender_wallet = locked_wallets[sender_wallet.pk]
+    # if receiver_wallet is not None:
+    #     receiver_wallet = locked_wallets[receiver_wallet.pk]
 
     if transaction_type == Transaction.TransactionType.WALLET_TXN:
         _apply_transfer(sender_wallet, receiver_wallet, amount)
@@ -70,5 +108,7 @@ def create_transaction(
             direction=bank_txn_direction,
             status=BankTransaction.Status.COMPLETED,
         )
+    else:
+        _maybe_credit_cashback(sender_wallet, amount)
 
     return txn

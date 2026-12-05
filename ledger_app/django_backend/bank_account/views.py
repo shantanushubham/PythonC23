@@ -1,3 +1,4 @@
+from django.db.models.deletion import ProtectedError
 from rest_framework import mixins, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -31,15 +32,27 @@ class BankAccountViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {"detail": "This bank account has transaction history and cannot be removed."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
 
 class BankTransactionViewSet(
-    mixins.RetrieveModelMixin, mixins.ListModelMixin, viewsets.GenericViewSet
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.ListModelMixin,
+    viewsets.GenericViewSet,
 ):
     """
     Bank ↔ wallet movements. Each create writes both a Transaction and a
     BankTransaction.
 
-    GET /api/bank-transactions/
+    GET/POST /api/bank-transactions/
     GET /api/bank-transactions/<txn_id>/
     """
 
@@ -48,7 +61,7 @@ class BankTransactionViewSet(
         "transaction",
         "transaction__sender_wallet",
         "transaction__receiver_wallet",
-    ).order_by("-created_at")
+    ).order_by("-created_at", "-pk")
     serializer_class = BankTransactionSerializer
     permission_classes = [IsAuthenticated]
     lookup_field = "pk"
