@@ -1,4 +1,5 @@
 from decimal import Decimal
+import uuid
 
 from django.db import transaction as db_transaction
 from rest_framework.exceptions import ValidationError
@@ -6,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 from bank_account.models import BankAccount, BankTransaction
 from cashback.models import CashbackTransaction
 from cashback.services import draw_cashback
+from tasks import send_transaction_notification
 from wallets.models import Wallet
 
 from .models import Transaction
@@ -51,6 +53,29 @@ def _maybe_credit_cashback(sender: Wallet, transfer_amount: Decimal):
         transaction_type=Transaction.TransactionType.CASHBACK_TXN,
     )
     CashbackTransaction.objects.create(transaction=txn)
+
+
+def _send_transaction_notification(
+    transaction_id: uuid.UUID, sender_email: str, receiver_email: str, amount: Decimal
+) -> None:
+    if sender_email is not None:
+        __send_transaction_notification(
+            transaction_id,
+            sender_email,
+            f"You have a debit of amount {amount} from your wallet.",
+        )
+    if receiver_email is not None:
+        __send_transaction_notification(
+            transaction_id,
+            receiver_email,
+            f"You have a credit of amount {amount} to your wallet.",
+        )
+
+
+def __send_transaction_notification(
+    transaction_id: uuid.UUID, email: str, message: str
+) -> None:
+    send_transaction_notification.delay(transaction_id, email, message)
 
 
 @db_transaction.atomic
@@ -111,4 +136,15 @@ def create_transaction(
     else:
         _maybe_credit_cashback(sender_wallet, amount)
 
+    sender_email = sender_wallet.user.email if sender_wallet is not None else None
+    receiver_email = receiver_wallet.user.email if receiver_wallet is not None else None
+
+    if receiver_wallet is not None:
+        db_transaction.on_commit(
+            lambda: _send_transaction_notification(
+                txn.pk, receiver_email, sender_email, amount
+            ),
+            robust=True,
+        )
     return txn
+

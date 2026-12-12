@@ -9,13 +9,13 @@ from .serializers import TransactionListSerializer, TransactionSerializer
 
 class TransactionViewSet(viewsets.ModelViewSet):
     """
-    Wallet-to-wallet transfers involving the caller's wallet.
+    Wallet transfers, bank movements, and cashback involving the caller's wallet.
 
     GET    /api/transactions/
+    GET    /api/transactions/?type=BANK
     POST   /api/transactions/
     GET    /api/transactions/<txn_id>/
-    PUT/PATCH /api/transactions/<txn_id>/
-    DELETE /api/transactions/<txn_id>/  (pending only → cancelled)
+    PUT/PATCH /api/transactions/<txn_id>/  (remarks only)
     """
 
     queryset = None
@@ -42,12 +42,19 @@ class TransactionViewSet(viewsets.ModelViewSet):
         # ) WHERE user_id = user.id
 
         user = self.request.user
-        return (
+        queryset = (
             Transaction.objects.select_related("sender_wallet", "receiver_wallet", "bank_transaction")
             # filter transactions where the caller is the sender or receiver
             .filter(Q(sender_wallet__user=user) | Q(receiver_wallet__user=user))
             .order_by("-created_at", "-txn_id")
         )
+        if self.action == "list" and self.request.query_params.get("type") == Transaction.TransactionType.BANK_TXN:
+            # Older bank movements may have been stored with the default WALLET type.
+            queryset = queryset.filter(
+                Q(transaction_type=Transaction.TransactionType.BANK_TXN)
+                | Q(bank_transaction__isnull=False)
+            )
+        return queryset
 
     def destroy(self, request, *args, **kwargs):
         return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)

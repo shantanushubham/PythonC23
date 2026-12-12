@@ -65,10 +65,14 @@ export function TransferDialog({ mode, wallet, banks, close, open, changed }) {
     </Empty> : <form className="form" onSubmit={submit(action.run, async ({ amount, remarks, receiver_wallet, bank_account }) => {
       if (!validAmount(amount)) throw new Error('Enter an amount greater than zero with up to two decimal places.');
       if (sending && BigInt(receiver_wallet) === BigInt(wallet.id)) throw new Error('Enter a wallet ID other than your own.');
-      await api(sending ? 'transactions/' : 'bank-transactions/', {
+      await api('transactions/', {
         method: 'POST',
         body: sending ? { amount, remarks, sender_wallet: wallet.id, receiver_wallet, transaction_type: 'WALLET' }
-          : { amount, remarks, bank_account, direction: mode },
+          : {
+              amount, remarks, bank_account, transaction_type: 'BANK',
+              sender_wallet: mode === 'withdrawal' ? wallet.id : null,
+              receiver_wallet: mode === 'deposit' ? wallet.id : null,
+            },
       });
       close();
       changed(mode === 'send' ? 'Money sent.' : mode === 'deposit' ? 'Money added to your wallet.' : 'Withdrawal recorded.');

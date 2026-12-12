@@ -14,6 +14,15 @@ Clients cannot create `CASHBACK` transactions directly.
 
 ## Wallet activity
 
-`GET /api/transactions/` returns newest entries first. The list includes
-`bank_status` for linked bank movements (`pending`, `completed`, or `failed`)
-and `null` for entries without an associated bank movement.
+`GET /api/transactions/` returns newest entries first. Use `?type=BANK` to
+list only bank movements, including older records. List and detail responses
+include read-only `bank_account_id` and `bank_status` (`pending`, `completed`,
+or `failed`); both are `null` for entries without a linked bank movement.
+
+For deposits and withdrawals, `POST /api/transactions/` with
+`transaction_type: "BANK"`, your `bank_account` ID, and the `amount`. Set
+`receiver_wallet` to your wallet ID for a deposit or `sender_wallet` for a
+withdrawal; omit the other wallet or set it to `null`. The service creates the
+linked `BankTransaction` with status `completed`. There is no separate bank
+transaction endpoint. Linked bank accounts are still managed at
+`/api/bank-accounts/`.

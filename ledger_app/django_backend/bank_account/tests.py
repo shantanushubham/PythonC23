@@ -1,9 +1,16 @@
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
-from .models import BankAccount
+from transactions.models import Transaction
+from wallets.models import Wallet
+
+from .models import BankAccount, BankTransaction
 
 PASSWORD = "Str0ng-Passw0rd!"
 BANK_ACCOUNT_URL = "/api/bank-accounts/"
+TRANSACTION_URL = "/api/transactions/"
 
 PAYLOAD = {
     "account_holder_name": "Test User",
@@ -98,21 +105,6 @@ class BankAccountApiTests(APITestCase):
         )
         self.assertEqual(self.client.delete(f"{BANK_ACCOUNT_URL}{pk}/").status_code, 404)
         self.assertTrue(BankAccount.objects.filter(pk=pk).exists())
-from decimal import Decimal
-
-from django.contrib.auth import get_user_model
-from rest_framework.test import APITestCase
-
-from transactions.models import Transaction
-from wallets.models import Wallet
-
-from .models import BankAccount, BankTransaction
-
-User = get_user_model()
-PASSWORD = "Str0ng-Passw0rd!"
-BANK_TXN_URL = "/api/bank-transactions/"
-
-
 class BankTransactionApiTests(APITestCase):
     def signup(self, email):
         r = self.client.post(
@@ -120,7 +112,7 @@ class BankTransactionApiTests(APITestCase):
             {"email": email, "password": PASSWORD, "confirm_password": PASSWORD},
             format="json",
         )
-        return r.data["access"], User.objects.get(username=email.lower())
+        return r.data["access"], get_user_model().objects.get(username=email.lower())
 
     def auth(self, access):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
@@ -141,24 +133,31 @@ class BankTransactionApiTests(APITestCase):
         self.bob_bank = self.add_bank_account(self.bob, number="999999999999")
         self.auth(self.alice_token)
 
-    def create(self, **overrides):
+    def create(self, direction="deposit", **overrides):
         payload = {
             "bank_account": self.alice_bank.id,
-            "direction": "deposit",
+            "transaction_type": "BANK",
             "amount": "50.00",
             **overrides,
         }
-        return self.client.post(BANK_TXN_URL, payload, format="json")
+        if direction == "deposit":
+            payload["receiver_wallet"] = self.alice.wallet.id
+        else:
+            payload["sender_wallet"] = self.alice.wallet.id
+        return self.client.post(TRANSACTION_URL, payload, format="json")
 
     def test_requires_token(self):
         self.client.credentials()
-        self.assertEqual(self.client.get(BANK_TXN_URL).status_code, 401)
+        self.assertEqual(self.client.get(TRANSACTION_URL).status_code, 401)
+
+    def test_direct_creation_route_is_removed(self):
+        self.assertEqual(self.client.post("/api/bank-transactions/", {}).status_code, 404)
 
     def test_deposit_creates_transaction_and_bank_transaction(self):
         r = self.create(direction="deposit", amount="50.00")
         self.assertEqual(r.status_code, 201)
-        self.assertEqual(r.data["direction"], "deposit")
-        self.assertEqual(r.data["status"], "completed")
+        self.assertEqual(r.data["bank_status"], "completed")
+        self.assertEqual(r.data["bank_account_id"], self.alice_bank.id)
         self.assertIsNone(r.data["sender_wallet"])
         self.assertEqual(r.data["receiver_wallet"], self.alice.wallet.id)
         self.assertEqual(r.data["amount"], "50.00")
@@ -168,6 +167,7 @@ class BankTransactionApiTests(APITestCase):
         txn = Transaction.objects.get()
         bank_txn = BankTransaction.objects.get()
         self.assertEqual(bank_txn.pk, txn.txn_id)
+        self.assertEqual(bank_txn.direction, "deposit")
         self.assertIsNone(txn.sender_wallet_id)
         self.assertEqual(txn.receiver_wallet_id, self.alice.wallet.id)
         self.assertEqual(txn.transaction_type, Transaction.TransactionType.BANK_TXN)
@@ -182,6 +182,7 @@ class BankTransactionApiTests(APITestCase):
         self.assertEqual(r.data["sender_wallet"], self.alice.wallet.id)
         self.assertIsNone(r.data["receiver_wallet"])
         self.assertEqual(r.data["remarks"], "atm")
+        self.assertEqual(BankTransaction.objects.get().direction, "withdrawal")
 
         self.alice.wallet.refresh_from_db()
         self.assertEqual(self.alice.wallet.balance, Decimal("60.00"))
@@ -196,32 +197,35 @@ class BankTransactionApiTests(APITestCase):
         r = self.create(bank_account=self.bob_bank.id)
         self.assertEqual(r.status_code, 400)
 
-    def test_pending_deposit_does_not_move_balance(self):
-        r = self.create(status="pending", amount="25.00")
-        self.assertEqual(r.status_code, 201)
-        self.assertEqual(r.data["status"], "pending")
-        self.alice.wallet.refresh_from_db()
-        self.assertEqual(self.alice.wallet.balance, Decimal("0.00"))
-        self.assertTrue(Transaction.objects.exists())
-        self.assertTrue(BankTransaction.objects.exists())
-        self.assertEqual(
-            self.client.get("/api/transactions/").data["results"][0]["bank_status"],
-            "pending",
+    def test_legacy_pending_record_is_visible_in_filtered_list_and_detail(self):
+        legacy = Transaction.objects.create(receiver_wallet=self.alice.wallet, amount=Decimal("25.00"))
+        BankTransaction.objects.create(
+            transaction=legacy, bank_account=self.alice_bank, direction="deposit", status="pending"
         )
-
-    def test_list_scoped_to_caller(self):
-        self.create()
+        Transaction.objects.create(
+            sender_wallet=self.bob.wallet, receiver_wallet=self.alice.wallet, amount=Decimal("1.00")
+        )
+        response = self.client.get(f"{TRANSACTION_URL}?type=BANK")
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["bank_status"], "pending")
+        detail = self.client.get(f"{TRANSACTION_URL}{legacy.pk}/")
+        self.assertEqual(detail.data["bank_status"], "pending")
+        self.assertEqual(detail.data["bank_account_id"], self.alice_bank.id)
         self.auth(self.bob_token)
-        self.create(bank_account=self.bob_bank.id)
-        self.assertEqual(self.client.get(BANK_TXN_URL).data["count"], 1)
+        self.assertEqual(self.client.get(f"{TRANSACTION_URL}?type=BANK").data["count"], 0)
+        self.assertEqual(self.client.get(f"{TRANSACTION_URL}{legacy.pk}/").status_code, 404)
 
-    def test_update_and_delete_not_allowed(self):
-        pk = self.create().data["txn_id"]
-        self.assertEqual(
-            self.client.patch(f"{BANK_TXN_URL}{pk}/", {"status": "failed"}, format="json").status_code,
-            405,
+    def test_client_cannot_set_bank_metadata_or_delete_transaction(self):
+        created = self.create(status="pending", bank_status="failed", bank_account_id=self.bob_bank.id)
+        self.assertEqual(created.data["bank_status"], "completed")
+        self.assertEqual(created.data["bank_account_id"], self.alice_bank.id)
+        url = f"{TRANSACTION_URL}{created.data['txn_id']}/"
+        edited = self.client.patch(
+            url, {"bank_status": "failed", "bank_account_id": self.bob_bank.id}, format="json"
         )
-        self.assertEqual(self.client.delete(f"{BANK_TXN_URL}{pk}/").status_code, 405)
+        self.assertEqual(edited.data["bank_status"], "completed")
+        self.assertEqual(edited.data["bank_account_id"], self.alice_bank.id)
+        self.assertEqual(self.client.delete(url).status_code, 405)
 
     def test_account_with_history_cannot_be_removed(self):
         self.assertEqual(self.create().status_code, 201)

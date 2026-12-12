@@ -8,7 +8,16 @@ from .models import Transaction
 from .services import create_transaction
 
 
-class TransactionSerializer(serializers.ModelSerializer):
+class TransactionBankMetadataSerializer(serializers.ModelSerializer):
+    bank_account_id = serializers.IntegerField(
+        source="bank_transaction.bank_account_id", read_only=True, allow_null=True
+    )
+    bank_status = serializers.CharField(
+        source="bank_transaction.status", read_only=True, allow_null=True
+    )
+
+
+class TransactionSerializer(TransactionBankMetadataSerializer):
 
     bank_account = serializers.PrimaryKeyRelatedField(
         queryset=BankAccount.objects.all(),
@@ -35,6 +44,8 @@ class TransactionSerializer(serializers.ModelSerializer):
             "updated_at",
             "transaction_type",
             "bank_account",
+            "bank_account_id",
+            "bank_status",
         )
         read_only_fields = ("txn_id", "created_at", "updated_at")
 
@@ -86,12 +97,7 @@ class TransactionSerializer(serializers.ModelSerializer):
                 "You must be the sender or receiver of the bank transaction."
             )
 
-        if attrs.get("bank_account") is None:
-            raise serializers.ValidationError(
-                "Bank account is required for bank transaction."
-            )
-
-        provided_bank_account: BankAccount | None = attrs.get("bank_account")
+        provided_bank_account = attrs.get("bank_account")
         if provided_bank_account is None:
             raise serializers.ValidationError(
                 "Bank account is required for bank transaction."
@@ -134,8 +140,8 @@ class TransactionSerializer(serializers.ModelSerializer):
     @override
     def create(self, validated_data):
         return create_transaction(
-            sender_wallet=validated_data["sender_wallet"],
-            receiver_wallet=validated_data["receiver_wallet"],
+            sender_wallet=validated_data.get("sender_wallet"),
+            receiver_wallet=validated_data.get("receiver_wallet"),
             amount=validated_data["amount"],
             remarks=validated_data.get("remarks"),
             bank_account=validated_data.get("bank_account"),
@@ -149,9 +155,7 @@ class TransactionSerializer(serializers.ModelSerializer):
         return instance
 
 
-class TransactionListSerializer(serializers.ModelSerializer):
-    bank_status = serializers.CharField(source="bank_transaction.status", read_only=True, allow_null=True)
-
+class TransactionListSerializer(TransactionBankMetadataSerializer):
     class Meta:
         model = Transaction
         fields = (
@@ -160,6 +164,7 @@ class TransactionListSerializer(serializers.ModelSerializer):
             "receiver_wallet",
             "amount",
             "transaction_type",
+            "bank_account_id",
             "bank_status",
             "remarks",
             "created_at",

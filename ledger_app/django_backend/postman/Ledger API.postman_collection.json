@@ -84,16 +84,8 @@
       "value": ""
     },
     {
-      "key": "bank_txn_direction",
-      "value": "deposit"
-    },
-    {
       "key": "bank_txn_amount",
       "value": "50.00"
-    },
-    {
-      "key": "bank_txn_status",
-      "value": "completed"
     },
     {
       "key": "bank_txn_remarks",
@@ -997,7 +989,7 @@
     },
     {
       "name": "Bank transactions",
-      "description": "Bank \u2194 wallet movements. Each create writes both a Transaction and a BankTransaction with the same txn_id.\n\ndeposit: sender_wallet=null, receiver_wallet=caller's wallet (credits wallet).\nwithdrawal: sender_wallet=caller's wallet, receiver_wallet=null (debits wallet).\n\nstatus defaults to completed (moves balance). pending records the intent without moving money. Update and delete are not allowed (405).",
+      "description": "Bank movements go through the Transactions API. Ledger creates the linked BankTransaction and sets its status; clients cannot create or change that record directly. Run Get my wallet and select a linked bank account before posting a movement.",
       "item": [
         {
           "name": "List bank transactions",
@@ -1009,7 +1001,7 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{base_url}}/api/bank-transactions/",
+            "url": "{{base_url}}/api/transactions/?type=BANK",
             "description": "Paginated list of the caller's bank transactions only."
           },
           "event": [
@@ -1051,11 +1043,11 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{base_url}}/api/bank-transactions/",
+            "url": "{{base_url}}/api/transactions/",
             "description": "Credits the caller's wallet from bank_account. Creates Transaction(sender=null, receiver=wallet) and BankTransaction(direction=deposit).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"bank_account\": {{bank_account_id}},\n  \"direction\": \"deposit\",\n  \"amount\": \"{{bank_txn_amount}}\",\n  \"status\": \"{{bank_txn_status}}\",\n  \"remarks\": \"{{bank_txn_remarks}}\"\n}",
+              "raw": "{\n  \"bank_account\": {{bank_account_id}},\n  \"transaction_type\": \"BANK\",\n  \"sender_wallet\": null,\n  \"receiver_wallet\": {{wallet_id}},\n  \"amount\": \"{{bank_txn_amount}}\",\n  \"remarks\": \"{{bank_txn_remarks}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1081,7 +1073,12 @@
                   "});",
                   "",
                   "const body = pm.response.json();",
-                  "save('bank_txn_id', body.txn_id);"
+                  "save('bank_txn_id', body.txn_id);",
+                  "pm.test('Ledger records a completed deposit', function () {",
+                  "    pm.expect(body.bank_status).to.eql('completed');",
+                  "    pm.expect(body.sender_wallet).to.be.null;",
+                  "    pm.expect(String(body.receiver_wallet)).to.eql(pm.variables.get('wallet_id'));",
+                  "});"
                 ]
               }
             }
@@ -1101,11 +1098,11 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{base_url}}/api/bank-transactions/",
+            "url": "{{base_url}}/api/transactions/",
             "description": "Debits the caller's wallet to bank_account. Creates Transaction(sender=wallet, receiver=null) and BankTransaction(direction=withdrawal). 400 if balance is insufficient.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"bank_account\": {{bank_account_id}},\n  \"direction\": \"withdrawal\",\n  \"amount\": \"{{bank_txn_amount}}\",\n  \"status\": \"{{bank_txn_status}}\",\n  \"remarks\": \"{{bank_txn_remarks}}\"\n}",
+              "raw": "{\n  \"bank_account\": {{bank_account_id}},\n  \"transaction_type\": \"BANK\",\n  \"sender_wallet\": {{wallet_id}},\n  \"receiver_wallet\": null,\n  \"amount\": \"{{bank_txn_amount}}\",\n  \"remarks\": \"{{bank_txn_remarks}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1131,7 +1128,12 @@
                   "});",
                   "",
                   "const body = pm.response.json();",
-                  "save('bank_txn_id', body.txn_id);"
+                  "save('bank_txn_id', body.txn_id);",
+                  "pm.test('Ledger records a completed withdrawal', function () {",
+                  "    pm.expect(body.bank_status).to.eql('completed');",
+                  "    pm.expect(String(body.sender_wallet)).to.eql(pm.variables.get('wallet_id'));",
+                  "    pm.expect(body.receiver_wallet).to.be.null;",
+                  "});"
                 ]
               }
             }
@@ -1147,8 +1149,8 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{base_url}}/api/bank-transactions/{{bank_txn_id}}/",
-            "description": "One bank transaction by txn_id. Fields: txn_id, bank_account, direction, status, amount, remarks, sender_wallet, receiver_wallet, created_at, updated_at."
+            "url": "{{base_url}}/api/transactions/{{bank_txn_id}}/",
+            "description": "One transaction by txn_id. Bank movements include read-only bank_account_id and bank_status; the null wallet side indicates direction."
           },
           "event": [
             {

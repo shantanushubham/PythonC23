@@ -83,10 +83,10 @@ function Overview({ user, wallet, banks, open, revision, tell }) {
   </div>;
 }
 
-function History({ endpoint, revision, open, wallet, banks }) {
+function History({ bankOnly = false, revision, open, wallet, banks }) {
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
-  const load = useCallback(() => api(`${endpoint}/?page=${page}`), [endpoint, page]);
+  const load = useCallback(() => api(`transactions/?page=${page}${bankOnly ? '&type=BANK' : ''}`), [bankOnly, page]);
   const result = useLoad(load, `${revision}:${retry}`);
   return <>
     {result.pending && !result.data && <Loading label="Loading transactions…" />}
@@ -115,7 +115,7 @@ function BankAccounts({ wallet, banks, open, revision }) {
     </Empty></section>}
     <section className="panel">
       <div className="panel-heading"><div><h2>Bank activity</h2><p>Deposits and withdrawals recorded in Ledger.</p></div></div>
-      <History endpoint="bank-transactions" revision={revision} open={open} wallet={wallet} banks={banks} />
+      <History bankOnly revision={revision} open={open} wallet={wallet} banks={banks} />
     </section>
   </div>;
 }
@@ -221,7 +221,7 @@ function Workspace() {
         {user && route === 'activity' && <div className="page">
           <PageTitle tag="WALLET HISTORY" title="Activity">Review transfers, bank movements, and cashback rewards.</PageTitle>
           <section className="panel"><div className="panel-heading"><div><h2>All transactions</h2><p>Newest transactions first.</p></div></div>
-            <History endpoint="transactions" {...{ wallet, banks, revision }} open={setModal} />
+            <History {...{ wallet, banks, revision }} open={setModal} />
           </section>
         </div>}
         {user && route === 'banks' && <BankAccounts {...{ wallet, banks, revision }} open={setModal} />}

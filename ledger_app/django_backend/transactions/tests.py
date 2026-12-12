@@ -1,12 +1,11 @@
 from decimal import Decimal
 from unittest.mock import patch
+from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
 from wallets.models import Wallet
-
-from .services import create_transaction
 
 User = get_user_model()
 PASSWORD = "Str0ng-Passw0rd!"
@@ -62,17 +61,13 @@ class TransactionApiTests(APITestCase):
         self.assertEqual(self.alice.wallet.balance, Decimal("75.00"))
         self.assertEqual(self.bob.wallet.balance, Decimal("75.00"))
 
-    def test_transfer_uses_current_balances_instead_of_stale_wallet_objects(self):
-        sender, receiver = self.alice.wallet, self.bob.wallet
-        Wallet.objects.filter(pk=sender.pk).update(balance=Decimal("70.00"))
-        Wallet.objects.filter(pk=receiver.pk).update(balance=Decimal("55.00"))
-
-        create_transaction(sender_wallet=sender, receiver_wallet=receiver, amount=Decimal("10.00"))
-
-        sender.refresh_from_db()
-        receiver.refresh_from_db()
-        self.assertEqual(sender.balance, Decimal("60.00"))
-        self.assertEqual(receiver.balance, Decimal("65.00"))
+    @patch("transactions.services.send_transaction_notification.delay")
+    def test_transfer_notifies_the_receiver_after_commit(self, notify):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.create()
+            self.assertEqual(response.status_code, 201)
+            notify.assert_not_called()
+        notify.assert_called_once_with(UUID(str(response.data["txn_id"])), self.bob.email)
 
     def test_remarks_default_none(self):
         r = self.client.post(

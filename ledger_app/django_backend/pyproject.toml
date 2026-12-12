@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "bcrypt",
+    "celery[redis]>=5.7.0",
     "django>=6.1.3",
     "djangorestframework>=3.18.3",
     "djangorestframework-simplejwt>=5.5.1",

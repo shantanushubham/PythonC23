@@ -161,18 +161,17 @@ test('paginates the real transaction history newest first', async ({ page }) => 
   const headers = { Authorization: `Bearer ${access}` };
   const response = await page.request.get('/api/bank-accounts/', { headers });
   const bank = (await response.json()).results[0];
+  const wallet = await (await page.request.get('/api/wallets/me/', { headers })).json();
   for (let i = 1; i <= 21; i++) {
-    const deposit = await page.request.post('/api/bank-transactions/', {
-      headers, data: { bank_account: bank.id, amount: `${i}.00`, direction: 'deposit', status: i === 21 ? 'pending' : 'completed' },
+    const deposit = await page.request.post('/api/transactions/', {
+      headers, data: { bank_account: bank.id, amount: `${i}.00`, transaction_type: 'BANK', receiver_wallet: wallet.id },
     });
     expect(deposit.status()).toBe(201);
   }
   await page.getByRole('link', { name: 'Activity', exact: true }).click();
   const rows = page.getByRole('button', { name: /Bank deposit/ });
   await expect(rows).toHaveCount(20);
-  await expect(rows.first()).toContainText('₹21.00');
-  await expect(rows.first()).toContainText('Pending');
-  await expect(rows.first()).not.toContainText('+₹21.00');
+  await expect(rows.first()).toContainText('+₹21.00');
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('₹1.00');
@@ -180,5 +179,5 @@ test('paginates the real transaction history newest first', async ({ page }) => 
   await expect(rows).toHaveCount(20);
   await page.goto('/#overview');
   await page.reload();
-  await expect(balance(page)).toContainText('₹210.00');
+  await expect(balance(page)).toContainText('₹231.00');
 });

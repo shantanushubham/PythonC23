@@ -18,8 +18,8 @@ export function entryInfo(row, walletId) {
     return { kind: 'cashback', label: 'Cashback reward', subtitle: 'Wallet credit', incoming: true };
   }
   // Older bank movements may have been stored with the default WALLET type.
-  if (row.direction || row.transaction_type === 'BANK' || row.sender_wallet == null || row.receiver_wallet == null) {
-    return row.direction === 'deposit' || row.sender_wallet == null
+  if (row.bank_account_id != null || row.transaction_type === 'BANK' || row.sender_wallet == null || row.receiver_wallet == null) {
+    return row.sender_wallet == null
       ? { kind: 'deposit', label: 'Bank deposit', subtitle: 'Bank → wallet', incoming: true }
       : { kind: 'withdrawal', label: 'Bank withdrawal', subtitle: 'Wallet → bank', incoming: false };
   }

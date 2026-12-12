@@ -28,6 +28,9 @@ def main():
         }
         settings.ALLOWED_HOSTS = ["127.0.0.1"]
         django.setup()
+        from tasks import celery_app
+
+        celery_app.conf.update(broker_url="memory://", result_backend="cache+memory://")
         call_command("migrate", interactive=False, verbosity=0)
         call_command("runserver", "127.0.0.1:8800", use_reloader=False)
 
