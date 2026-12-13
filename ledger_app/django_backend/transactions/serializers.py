@@ -1,3 +1,4 @@
+import logging
 from typing import override
 
 from rest_framework import serializers
@@ -6,6 +7,8 @@ from bank_account.models import BankAccount
 
 from .models import Transaction
 from .services import create_transaction
+
+logger = logging.getLogger(__name__)
 
 
 class TransactionBankMetadataSerializer(serializers.ModelSerializer):
@@ -71,53 +74,84 @@ class TransactionSerializer(TransactionBankMetadataSerializer):
 
     def validate_amount(self, value):
         if value <= 0:
+            logger.error(f"action=validate_amount, amount={value}, status=error")
             raise serializers.ValidationError("Amount must be greater than zero.")
         return value
 
     def validate_transaction_type(self, value):
         if value == Transaction.TransactionType.CASHBACK_TXN:
+            logger.error(
+                f"action=validate_transaction_type, transaction_type={value}, status=error"
+            )
             raise serializers.ValidationError("Cashback is awarded automatically.")
         return value
 
     def my_bank_txn_validator(self, attrs, request_user, sender_user, receiver_user):
 
         if attrs.get("sender_wallet") is None and attrs.get("receiver_wallet") is None:
+            logger.error(
+                f"action=validate_bank_transaction, user_id={request_user.id}, status=error"
+            )
             raise serializers.ValidationError("Sender or receiver wallet is required.")
 
         if (
             attrs.get("sender_wallet") is not None
             and attrs.get("receiver_wallet") is not None
         ):
+            logger.error(
+                f"action=validate_bank_transaction, user_id={request_user.id}, status=error"
+            )
             raise serializers.ValidationError(
                 "Sender and receiver wallet cannot be both provided for bank transaction."
             )
 
         if sender_user != request_user and receiver_user != request_user:
+            logger.error(
+                f"action=validate_bank_transaction, user_id={request_user.id}, status=error"
+            )
             raise serializers.ValidationError(
                 "You must be the sender or receiver of the bank transaction."
             )
 
         provided_bank_account = attrs.get("bank_account")
         if provided_bank_account is None:
+            logger.error(
+                f"action=validate_bank_transaction, user_id={request_user.id}, status=error"
+            )
             raise serializers.ValidationError(
                 "Bank account is required for bank transaction."
             )
         if provided_bank_account.user != request_user:
+            logger.error(
+                f"action=validate_bank_transaction, user_id={request_user.id}, bank_account_id={provided_bank_account.id}, status=error"
+            )
             raise serializers.ValidationError("You can only use your own bank account.")
 
     def my_wallet_txn_validator(self, attrs, request_user, sender_user, receiver_user):
         if attrs.get("sender_wallet") is None or attrs.get("receiver_wallet") is None:
+            logger.error(
+                f"action=validate_wallet_transaction, user_id={request_user.id}, status=error"
+            )
             raise serializers.ValidationError(
                 "Sender and receiver wallet are required."
             )
 
         if sender_user != request_user:
+            logger.error(
+                f"action=validate_wallet_transaction, user_id={request_user.id}, status=error"
+            )
             raise serializers.ValidationError("You can only use your own wallet.")
 
         if sender_user == receiver_user:
+            logger.error(
+                f"action=validate_wallet_transaction, user_id={request_user.id}, status=error"
+            )
             raise serializers.ValidationError("Sender and receiver cannot be the same.")
 
         if attrs.get("sender_wallet").balance < attrs.get("amount"):
+            logger.error(
+                f"action=validate_wallet_transaction, user_id={request_user.id}, wallet_id={attrs.get('sender_wallet').id}, amount={attrs.get('amount')}, status=error"
+            )
             raise serializers.ValidationError(
                 "Insufficient balance in the sender wallet."
             )
@@ -152,6 +186,9 @@ class TransactionSerializer(TransactionBankMetadataSerializer):
         if "remarks" in validated_data:
             instance.remarks = validated_data["remarks"]
             instance.save(update_fields=["remarks", "updated_at"])
+            logger.info(
+                f"action=update_transaction, transaction_id={instance.pk}, status=success"
+            )
         return instance
 
 

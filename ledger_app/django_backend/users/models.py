@@ -1,6 +1,10 @@
+import logging
+
 from django.apps import apps
 from django.contrib.auth.models import AbstractUser
 from django.db import models, transaction
+
+logger = logging.getLogger(__name__)
 
 
 class User(AbstractUser):
@@ -31,7 +35,13 @@ class User(AbstractUser):
             if is_new:
                 # Looked up lazily to avoid a circular import with wallets.
                 Wallet = apps.get_model("wallets", "Wallet") ## Equivalent to from wallets.models import Wallet
-                Wallet.objects.create(user=self)
+                wallet = Wallet.objects.create(user=self)
+                logger.info(
+                    f"action=create_user, user_id={self.id}, email={self.username}, status=success"
+                )
+                logger.info(
+                    f"action=create_wallet, user_id={self.id}, wallet_id={wallet.id}, status=success"
+                )
 
     def __str__(self):
         return self.username

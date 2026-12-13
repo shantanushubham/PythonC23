@@ -1,3 +1,5 @@
+import logging
+
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -5,6 +7,8 @@ from rest_framework.response import Response
 
 from .models import Wallet
 from .serializers import WalletSerializer
+
+logger = logging.getLogger(__name__)
 
 
 class WalletViewSet(viewsets.ReadOnlyModelViewSet):
@@ -28,4 +32,8 @@ class WalletViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["get"])
     def me(self, request):
-        return Response(self.get_serializer(request.user.wallet).data)
+        wallet = request.user.wallet
+        logger.info(
+            f"action=get_my_wallet, user_id={request.user.id}, wallet_id={wallet.id}, status=success"
+        )
+        return Response(self.get_serializer(wallet).data)

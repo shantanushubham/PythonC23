@@ -1,8 +1,13 @@
+import logging
+
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from rest_framework import serializers
 
 User = get_user_model()
+
+logger = logging.getLogger(__name__)
 
 
 class SignupSerializer(serializers.ModelSerializer):
@@ -27,11 +32,13 @@ class SignupSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value):
         if User.objects.filter(username__iexact=value).exists():
+            logger.error(f"action=signup, email={value}, status=error")
             raise serializers.ValidationError("A user with this email already exists.")
         return value.lower()
 
     def validate(self, attrs):
         if attrs["password"] != attrs.pop("confirm_password"):
+            logger.error(f"action=signup, email={attrs['username']}, status=error")
             raise serializers.ValidationError(
                 {"confirm_password": "Passwords do not match."}
             )
@@ -40,7 +47,11 @@ class SignupSerializer(serializers.ModelSerializer):
             first_name=attrs.get("first_name", ""),
             last_name=attrs.get("last_name", ""),
         )
-        validate_password(attrs["password"], user=candidate)
+        try:
+            validate_password(attrs["password"], user=candidate)
+        except ValidationError:
+            logger.error(f"action=signup, email={attrs['username']}, status=error")
+            raise
         return attrs
 
     def create(self, validated_data):
@@ -60,6 +71,9 @@ class LoginSerializer(serializers.Serializer):
             password=attrs["password"],
         )
         if user is None:
+            logger.error(
+                f"action=login, email={attrs['email'].lower()}, status=error"
+            )
             raise serializers.ValidationError(
                 "Invalid email or password.", code="authorization"
             )
@@ -76,10 +90,17 @@ class ChangePasswordSerializer(serializers.Serializer):
     new_password = serializers.CharField(write_only=True)
 
     def validate_old_password(self, value):
-        if not self.context["request"].user.check_password(value):
+        user = self.context["request"].user
+        if not user.check_password(value):
+            logger.error(f"action=change_password, user_id={user.id}, status=error")
             raise serializers.ValidationError("Old password is incorrect.")
         return value
 
     def validate_new_password(self, value):
-        validate_password(value, user=self.context["request"].user)
+        user = self.context["request"].user
+        try:
+            validate_password(value, user=user)
+        except ValidationError:
+            logger.error(f"action=change_password, user_id={user.id}, status=error")
+            raise
         return value

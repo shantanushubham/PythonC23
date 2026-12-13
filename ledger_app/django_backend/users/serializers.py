@@ -1,7 +1,11 @@
+import logging
+
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 User = get_user_model()
+
+logger = logging.getLogger(__name__)
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -28,5 +32,6 @@ class UserSerializer(serializers.ModelSerializer):
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
+            logger.error(f"action=update_user, email={value}, status=error")
             raise serializers.ValidationError("A user with this email already exists.")
         return value.lower()

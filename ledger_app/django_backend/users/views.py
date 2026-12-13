@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib.auth import get_user_model
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -7,6 +9,8 @@ from rest_framework.response import Response
 from .serializers import UserSerializer
 
 User = get_user_model()
+
+logger = logging.getLogger(__name__)
 
 
 class UserViewSet(viewsets.ModelViewSet):
@@ -34,23 +38,33 @@ class UserViewSet(viewsets.ModelViewSet):
         return qs.filter(pk=user.pk)
 
     def create(self, request, *args, **kwargs):
+        logger.error(f"action=create_user, user_id={request.user.id}, status=error")
         return Response(
             {"detail": "Use /api/auth/signup/ to create a user."},
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )
 
+    def perform_update(self, serializer):
+        user = serializer.save()
+        logger.info(f"action=update_user, user_id={user.id}, status=success")
+
     def perform_destroy(self, instance):
         # Soft delete: ledger data may reference the user.
         instance.is_active = False # soft delete - happening because of AbstractUser
         instance.save(update_fields=["is_active"])
+        logger.info(f"action=deactivate_user, user_id={instance.id}, status=success")
 
     @action(detail=False, methods=["get", "put", "patch"])
     def me(self, request):
         if request.method == "GET":
+            logger.info(f"action=get_profile, user_id={request.user.id}, status=success")
             return Response(UserSerializer(request.user).data)
         serializer = UserSerializer(
             request.user, data=request.data, partial=request.method == "PATCH"
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        logger.info(
+            f"action=update_profile, user_id={request.user.id}, status=success"
+        )
         return Response(serializer.data)

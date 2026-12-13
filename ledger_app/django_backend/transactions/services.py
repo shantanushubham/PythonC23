@@ -1,5 +1,6 @@
 from decimal import Decimal
 import uuid
+import logging
 
 from django.db import transaction as db_transaction
 from rest_framework.exceptions import ValidationError
@@ -12,38 +13,61 @@ from wallets.models import Wallet
 
 from .models import Transaction
 
+logger = logging.getLogger(__name__)
+
 
 def _deduct_from_wallet(wallet, amount: Decimal):
     if wallet.balance < amount:
+        logger.error(
+            f"action=deduct_from_wallet, wallet_id={wallet.id}, amount={amount}, status=error, balance={wallet.balance}"
+        )
         raise ValidationError({"amount": "Insufficient balance in the wallet."})
     wallet.balance -= amount
     wallet.save(update_fields=["balance", "updated_at"])
+    logger.info(
+        f"action=deduct_from_wallet, wallet_id={wallet.id}, amount={amount}, status=success, balance={wallet.balance}"
+    )
 
 
 def _add_to_wallet(wallet, amount: Decimal):
     wallet.balance += amount
     wallet.save(update_fields=["balance", "updated_at"])
+    logger.info(
+        f"action=add_to_wallet, wallet_id={wallet.id}, amount={amount}, status=success, balance={wallet.balance}"
+    )
 
 
 def _apply_bank_txn(sender, receiver, amount: Decimal):
     if sender is None:  # Bank -> Wallet
         _add_to_wallet(receiver, amount)
         # A network call to Bank Servers will happen here
+        logger.info(
+            f"action=apply_bank_txn, receiver_wallet_id={receiver.id}, amount={amount}, direction=deposit, status=success"
+        )
         return BankTransaction.Direction.DEPOSIT
     else:  # Wallet -> Bank
         _deduct_from_wallet(sender, amount)
         # A network call to Bank Servers will happen here
+        logger.info(
+            f"action=apply_bank_txn, sender_wallet_id={sender.id}, amount={amount}, direction=withdrawal, status=success"
+        )
         return BankTransaction.Direction.WITHDRAWAL
 
 
 def _apply_transfer(sender, receiver, amount: Decimal):
     _deduct_from_wallet(sender, amount)
     _add_to_wallet(receiver, amount)
+    logger.info(
+        f"action=apply_transfer, sender_wallet_id={sender.id}, receiver_wallet_id={receiver.id}, amount={amount}, status=success"
+    )
 
 
 def _maybe_credit_cashback(sender: Wallet, transfer_amount: Decimal):
     cashback = draw_cashback(transfer_amount)
     if cashback is None:
+        logger.info(
+            f"action=maybe_credit_cashback, sender_wallet_id={sender.id}, transfer_amount={transfer_amount}, status=skipped"
+        )
         return
 
     _add_to_wallet(sender, cashback)
@@ -53,6 +77,9 @@ def _maybe_credit_cashback(sender: Wallet, transfer_amount: Decimal):
         transaction_type=Transaction.TransactionType.CASHBACK_TXN,
     )
     CashbackTransaction.objects.create(transaction=txn)
+    logger.info(
+        f"action=maybe_credit_cashback, sender_wallet_id={sender.id}, transaction_id={txn.pk}, cashback={cashback}, status=success"
+    )
 
 
 def _send_transaction_notification(
@@ -76,6 +103,9 @@ def __send_transaction_notification(
     transaction_id: uuid.UUID, email: str, message: str
 ) -> None:
     send_transaction_notification.delay(transaction_id, email, message)
+    logger.info(
+        f"action=send_transaction_notification, transaction_id={transaction_id}, email={email}, status=success"
+    )
 
 
 @db_transaction.atomic
@@ -96,6 +126,9 @@ def create_transaction(
         Transaction.TransactionType.WALLET_TXN,
         Transaction.TransactionType.BANK_TXN,
     ):
+        logger.error(
+            f"action=create_transaction, transaction_type={transaction_type}, amount={amount}, status=error"
+        )
         raise ValidationError(
             {"transaction_type": "Only wallet and bank transfers can be requested."}
         )
@@ -146,5 +179,7 @@ def create_transaction(
             ),
             robust=True,
         )
+    logger.info(
+        f"action=create_transaction, transaction_id={txn.pk}, transaction_type={transaction_type}, amount={amount}, sender_wallet_id={getattr(sender_wallet, 'id', None)}, receiver_wallet_id={getattr(receiver_wallet, 'id', None)}, status=success"
+    )
     return txn
-

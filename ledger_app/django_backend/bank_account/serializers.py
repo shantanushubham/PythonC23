@@ -1,6 +1,10 @@
+import logging
+
 from rest_framework import serializers
 
 from .models import BankAccount
+
+logger = logging.getLogger(__name__)
 
 
 class UpperCaseCharField(serializers.CharField):
@@ -63,6 +67,9 @@ class BankAccountSerializer(serializers.ModelSerializer):
             # query.append(AND id != instance.pk)
             qs = qs.exclude(pk=self.instance.pk)
         if qs.exists():
+            logger.error(
+                f"action=save_bank_account, user_id={request.user.id}, ifsc_code={ifsc}, status=error"
+            )
             raise serializers.ValidationError(
                 "You have already added this bank account."
             )

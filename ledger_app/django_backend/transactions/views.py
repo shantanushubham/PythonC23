@@ -1,3 +1,5 @@
+import logging
+
 from django.db.models import Q
 from rest_framework import status, viewsets
 from rest_framework.permissions import IsAuthenticated
@@ -5,6 +7,8 @@ from rest_framework.response import Response
 
 from .models import Transaction
 from .serializers import TransactionListSerializer, TransactionSerializer
+
+logger = logging.getLogger(__name__)
 
 
 class TransactionViewSet(viewsets.ModelViewSet):
@@ -57,6 +61,9 @@ class TransactionViewSet(viewsets.ModelViewSet):
         return queryset
 
     def destroy(self, request, *args, **kwargs):
+        logger.error(
+            f"action=delete_transaction, user_id={request.user.id}, txn_id={kwargs.get('txn_id')}, status=error"
+        )
         return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
 
