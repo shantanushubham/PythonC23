@@ -57,3 +57,36 @@ class UserApiTests(APITestCase):
         self.assertEqual(admin.username, "admin@example.com")
         self.assertEqual(admin.email, "admin@example.com")
         self.assertTrue(admin.is_staff and admin.is_superuser)
+
+    def test_me_returns_the_caller(self):
+        self.auth(self.signup().data["access"])
+        response = self.client.get("/api/users/me/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["email"], "test@example.com")
+        self.assertNotIn("password", response.data)
+
+    def test_cannot_update_another_user_or_reuse_their_email(self):
+        self.signup("other@example.com")
+        self.auth(self.signup().data["access"])
+        other = User.objects.get(username="other@example.com")
+        self.assertEqual(
+            self.client.patch(
+                f"/api/users/{other.pk}/", {"first_name": "Nope"}, format="json"
+            ).status_code,
+            404,
+        )
+        response = self.client.patch(
+            "/api/users/me/", {"email": "OTHER@example.com"}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(User.objects.get(username="test@example.com").email, "test@example.com")
+
+    def test_staff_sees_every_user(self):
+        self.signup("other@example.com")
+        self.auth(self.signup().data["access"])
+        staff = User.objects.get(username="test@example.com")
+        staff.is_staff = True
+        staff.save(update_fields=["is_staff"])
+        self.assertEqual(self.client.get("/api/users/").data["count"], 2)
+        other = User.objects.get(username="other@example.com")
+        self.assertEqual(self.client.get(f"/api/users/{other.pk}/").status_code, 200)

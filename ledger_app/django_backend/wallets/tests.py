@@ -69,3 +69,13 @@ class WalletTests(APITestCase):
             self.client.patch(f"/api/wallets/{w.pk}/", {"balance": "999"}).status_code, 405
         )
         self.assertEqual(self.client.delete(f"/api/wallets/{w.pk}/").status_code, 405)
+
+    def test_staff_sees_every_wallet(self):
+        self.signup("other@example.com")
+        self.auth(self.signup().data["access"])
+        staff = User.objects.get(username="test@example.com")
+        staff.is_staff = True
+        staff.save(update_fields=["is_staff"])
+        self.assertEqual(self.client.get("/api/wallets/").data["count"], 2)
+        other = Wallet.objects.get(user__username="other@example.com")
+        self.assertEqual(self.client.get(f"/api/wallets/{other.pk}/").status_code, 200)

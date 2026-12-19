@@ -78,6 +78,49 @@ class AuthApiTests(APITestCase):
         r = self.client.post("/api/auth/change-password/", {}, format="json")
         self.assertEqual(r.status_code, 401)
 
+    def test_weak_password_and_wrong_old_password_are_rejected(self):
+        weak = self.client.post(
+            "/api/auth/signup/",
+            {
+                "email": "weak@example.com",
+                "password": "password",
+                "confirm_password": "password",
+            },
+            format="json",
+        )
+        self.assertEqual(weak.status_code, 400)
+        self.assertFalse(User.objects.filter(username="weak@example.com").exists())
+
+        self.auth(self.signup().data["access"])
+        wrong_old = self.client.post(
+            "/api/auth/change-password/",
+            {"old_password": "not-the-password", "new_password": "An0ther-Str0ng-Pw!"},
+            format="json",
+        )
+        self.assertEqual(wrong_old.status_code, 400)
+        weak_new = self.client.post(
+            "/api/auth/change-password/",
+            {"old_password": PASSWORD, "new_password": "password"},
+            format="json",
+        )
+        self.assertEqual(weak_new.status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.login().status_code, 200)
+
+    def test_logout_rejects_invalid_token_and_requires_auth(self):
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/logout/", {"refresh": "not-a-token"}, format="json"
+            ).status_code,
+            401,
+        )
+        data = self.signup().data
+        self.auth(data["access"])
+        response = self.client.post(
+            "/api/auth/logout/", {"refresh": "not-a-token"}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_refresh_and_logout_blacklists_token(self):
         data = self.signup().data
         r = self.client.post(

@@ -172,10 +172,10 @@ def create_transaction(
     sender_email = sender_wallet.user.email if sender_wallet is not None else None
     receiver_email = receiver_wallet.user.email if receiver_wallet is not None else None
 
-    if receiver_wallet is not None:
+    if sender_email is not None or receiver_email is not None:
         db_transaction.on_commit(
             lambda: _send_transaction_notification(
-                txn.pk, receiver_email, sender_email, amount
+                txn.pk, sender_email, receiver_email, amount
             ),
             robust=True,
         )

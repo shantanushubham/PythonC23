@@ -11,7 +11,9 @@ dependencies = [
     "djangorestframework>=3.18.3",
     "djangorestframework-simplejwt>=5.5.1",
     "dotenv>=0.9.9",
+    "gunicorn>=27.0.1",
     "psycopg[binary]",
+    "uvicorn>=0.56.0",
 ]
 
 [tool.uv]

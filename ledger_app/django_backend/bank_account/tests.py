@@ -1,4 +1,6 @@
 from decimal import Decimal
+from unittest.mock import patch
+from uuid import UUID
 
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
@@ -105,6 +107,20 @@ class BankAccountApiTests(APITestCase):
         )
         self.assertEqual(self.client.delete(f"{BANK_ACCOUNT_URL}{pk}/").status_code, 404)
         self.assertTrue(BankAccount.objects.filter(pk=pk).exists())
+
+    def test_update_cannot_duplicate_another_own_account(self):
+        first = self.create().data["id"]
+        second = self.create(account_number="999999999999").data["id"]
+        response = self.client.patch(
+            f"{BANK_ACCOUNT_URL}{second}/",
+            {"account_number": PAYLOAD["account_number"], "ifsc_code": PAYLOAD["ifsc_code"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(BankAccount.objects.get(pk=second).account_number, "999999999999")
+        self.assertEqual(BankAccount.objects.get(pk=first).account_number, PAYLOAD["account_number"])
+
+
 class BankTransactionApiTests(APITestCase):
     def signup(self, email):
         r = self.client.post(
@@ -196,6 +212,69 @@ class BankTransactionApiTests(APITestCase):
     def test_cannot_use_someone_elses_bank_account(self):
         r = self.create(bank_account=self.bob_bank.id)
         self.assertEqual(r.status_code, 400)
+
+    def test_bank_transfer_validation(self):
+        both = self.client.post(
+            TRANSACTION_URL,
+            {
+                "sender_wallet": self.alice.wallet.id,
+                "receiver_wallet": self.alice.wallet.id,
+                "bank_account": self.alice_bank.id,
+                "transaction_type": "BANK",
+                "amount": "10.00",
+            },
+            format="json",
+        )
+        self.assertEqual(both.status_code, 400)
+
+        neither = self.client.post(
+            TRANSACTION_URL,
+            {
+                "bank_account": self.alice_bank.id,
+                "transaction_type": "BANK",
+                "amount": "10.00",
+            },
+            format="json",
+        )
+        self.assertEqual(neither.status_code, 400)
+
+        missing_account = self.client.post(
+            TRANSACTION_URL,
+            {
+                "receiver_wallet": self.alice.wallet.id,
+                "transaction_type": "BANK",
+                "amount": "10.00",
+            },
+            format="json",
+        )
+        self.assertEqual(missing_account.status_code, 400)
+
+        other_wallet = self.client.post(
+            TRANSACTION_URL,
+            {
+                "receiver_wallet": self.bob.wallet.id,
+                "bank_account": self.alice_bank.id,
+                "transaction_type": "BANK",
+                "amount": "10.00",
+            },
+            format="json",
+        )
+        self.assertEqual(other_wallet.status_code, 400)
+        self.assertFalse(Transaction.objects.exists())
+        self.assertFalse(BankTransaction.objects.exists())
+
+    def test_withdrawal_notifies_the_sender_after_commit(self):
+        Wallet.objects.filter(pk=self.alice.wallet.id).update(balance=Decimal("100.00"))
+        with patch("transactions.services.send_transaction_notification.delay") as notify:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.create(direction="withdrawal", amount="40.00")
+                self.assertEqual(response.status_code, 201)
+                notify.assert_not_called()
+            notify.assert_called_once_with(
+                UUID(str(response.data["txn_id"])),
+                self.alice.email,
+                "You have a debit of amount 40.00 from your wallet.",
+            )
 
     def test_legacy_pending_record_is_visible_in_filtered_list_and_detail(self):
         legacy = Transaction.objects.create(receiver_wallet=self.alice.wallet, amount=Decimal("25.00"))

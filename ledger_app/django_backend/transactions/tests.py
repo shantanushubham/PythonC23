@@ -1,11 +1,15 @@
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from wallets.models import Wallet
+
+from .models import Transaction
 
 User = get_user_model()
 PASSWORD = "Str0ng-Passw0rd!"
@@ -62,12 +66,30 @@ class TransactionApiTests(APITestCase):
         self.assertEqual(self.bob.wallet.balance, Decimal("75.00"))
 
     @patch("transactions.services.send_transaction_notification.delay")
-    def test_transfer_notifies_the_receiver_after_commit(self, notify):
+    def test_transfer_notifies_both_parties_after_commit(self, notify):
         with self.captureOnCommitCallbacks(execute=True):
             response = self.create()
             self.assertEqual(response.status_code, 201)
             notify.assert_not_called()
-        notify.assert_called_once_with(UUID(str(response.data["txn_id"])), self.bob.email)
+        txn_id = UUID(str(response.data["txn_id"]))
+        self.assertEqual(notify.call_count, 2)
+        notify.assert_any_call(
+            txn_id,
+            self.alice.email,
+            "You have a debit of amount 25.00 from your wallet.",
+        )
+        notify.assert_any_call(
+            txn_id,
+            self.bob.email,
+            "You have a credit of amount 25.00 to your wallet.",
+        )
+
+    @patch("transactions.services.send_transaction_notification.delay")
+    def test_failed_transfer_does_not_notify(self, notify):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.create(amount="999.00")
+            self.assertEqual(response.status_code, 400)
+        notify.assert_not_called()
 
     def test_remarks_default_none(self):
         r = self.client.post(
@@ -109,3 +131,63 @@ class TransactionApiTests(APITestCase):
         pk = self.create().data["txn_id"]
         self.auth(self.carol_token)
         self.assertEqual(self.client.get(f"{URL}{pk}/").status_code, 404)
+
+    def test_amount_must_be_positive(self):
+        self.assertEqual(self.create(amount="0.00").status_code, 400)
+        self.assertEqual(self.create(amount="-5.00").status_code, 400)
+        self.alice.wallet.refresh_from_db()
+        self.assertEqual(self.alice.wallet.balance, Decimal("100.00"))
+
+    def test_wallet_transfer_requires_own_sender_and_a_different_receiver(self):
+        self.assertEqual(
+            self.create(sender_wallet=self.bob.wallet.id).status_code, 400
+        )
+        self.assertEqual(
+            self.create(receiver_wallet=self.alice.wallet.id).status_code, 400
+        )
+        self.assertEqual(self.create(receiver_wallet=None).status_code, 400)
+        self.alice.wallet.refresh_from_db()
+        self.bob.wallet.refresh_from_db()
+        self.assertEqual(self.alice.wallet.balance, Decimal("100.00"))
+        self.assertEqual(self.bob.wallet.balance, Decimal("50.00"))
+
+    def test_update_changes_remarks_only(self):
+        created = self.create()
+        pk = created.data["txn_id"]
+        response = self.client.patch(
+            f"{URL}{pk}/",
+            {
+                "remarks": "dinner",
+                "amount": "1.00",
+                "sender_wallet": self.bob.wallet.id,
+                "receiver_wallet": self.alice.wallet.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["remarks"], "dinner")
+        self.assertEqual(response.data["amount"], "25.00")
+        self.assertEqual(response.data["sender_wallet"], self.alice.wallet.id)
+        self.assertEqual(response.data["receiver_wallet"], self.bob.wallet.id)
+        self.alice.wallet.refresh_from_db()
+        self.bob.wallet.refresh_from_db()
+        self.assertEqual(self.alice.wallet.balance, Decimal("75.00"))
+        self.assertEqual(self.bob.wallet.balance, Decimal("75.00"))
+
+        self.auth(self.carol_token)
+        self.assertEqual(
+            self.client.patch(
+                f"{URL}{pk}/", {"remarks": "nope"}, format="json"
+            ).status_code,
+            404,
+        )
+
+    def test_list_returns_newest_first(self):
+        first = self.create(amount="10.00", remarks="first")
+        second = self.create(amount="5.00", remarks="second")
+        Transaction.objects.filter(pk=first.data["txn_id"]).update(
+            created_at=timezone.now() - timedelta(minutes=1)
+        )
+        results = self.client.get(URL).data["results"]
+        self.assertEqual(results[0]["txn_id"], second.data["txn_id"])
+        self.assertEqual(results[1]["txn_id"], first.data["txn_id"])
