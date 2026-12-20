@@ -1,0 +1,16 @@
+[project]
+name = "order-management-backend"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "email-validator>=2.4.0",
+    "fastapi>=0.168.3",
+    "psycopg[binary]>=3.3.10",
+    "pwdlib[bcrypt]>=0.4.2",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "sqlalchemy>=2.1.10",
+    "uvicorn>=0.58.0",
+]
